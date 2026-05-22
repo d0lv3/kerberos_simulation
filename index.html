@@ -1,0 +1,1701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Authentication Protocol Simulator — NTLM &amp; Kerberos</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --navy: #0F1733;
+    --navy-2: #1E2761;
+    --ice: #CADCFC;
+    --slate: #64748B;
+    --slate-2: #94A3B8;
+    --white: #FFFFFF;
+    --light: #F8FAFC;
+
+    /* key colours (border accents in inspector + vault) */
+    --k-client:   #3B82F6;
+    --k-krbtgt:   #F59E0B;
+    --k-service:  #DC2626;
+    --k-K1:       #10B981;
+    --k-K2:       #06B6D4;
+    --k-machine:  #8B5CF6;
+    --k-srvchal:  #F97316;
+
+    --green-ok: #10B981;
+    --red-warn: #DC2626;
+    --amber: #F59E0B;
+  }
+
+  html, body {
+    height: 100%;
+    font-family: 'Inter', 'Segoe UI', Roboto, sans-serif;
+    background: radial-gradient(ellipse at top, #1a2347 0%, var(--navy) 70%);
+    color: var(--white);
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ============ TOP BAR ============ */
+  .topbar {
+    position: fixed; top: 0; left: 0; right: 0;
+    height: 60px;
+    background: rgba(15, 23, 51, 0.95);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid rgba(202, 220, 252, 0.15);
+    display: flex; align-items: center;
+    padding: 0 24px;
+    z-index: 100;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 12px;
+    font-weight: 700; font-size: 15px;
+    letter-spacing: 0.3px;
+  }
+  .brand-mark {
+    width: 28px; height: 28px;
+    border: 2px solid var(--ice);
+    border-radius: 6px;
+    display: grid; place-items: center;
+    font-family: 'Consolas', monospace;
+    font-size: 12px; font-weight: 700;
+    color: var(--ice);
+  }
+  .brand-sub { color: var(--slate-2); font-weight: 400; font-size: 12px; margin-left: 6px; }
+
+  .mode-tabs {
+    margin-left: auto;
+    display: flex; gap: 4px;
+    background: rgba(202, 220, 252, 0.06);
+    padding: 4px;
+    border-radius: 8px;
+  }
+  .mode-btn {
+    padding: 8px 14px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--ice);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: 6px;
+    transition: all 0.15s;
+  }
+  .mode-btn:hover { background: rgba(202, 220, 252, 0.08); }
+  .mode-btn.active { background: var(--ice); color: var(--navy); }
+
+  /* ============ STAGE ============ */
+  .stage {
+    position: fixed;
+    top: 60px;
+    left: 0; right: 0;
+    height: 420px;
+    overflow: visible;
+  }
+  .grid-bg {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(202, 220, 252, 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(202, 220, 252, 0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+  .topology-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* ============ PC CARDS ============ */
+  .pc {
+    position: absolute;
+    width: 220px;
+    background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    color: var(--navy);
+    transition: opacity 0.3s, box-shadow 0.3s, transform 0.3s, filter 0.3s;
+    z-index: 10;
+  }
+  .pc.dim {
+    opacity: 0.28;
+    filter: grayscale(0.5);
+  }
+  .pc.active {
+    box-shadow:
+      0 6px 18px rgba(0, 0, 0, 0.35),
+      0 0 0 2px var(--ice),
+      0 0 28px rgba(202, 220, 252, 0.45);
+    transform: translateY(-2px);
+    z-index: 20;
+  }
+
+  .pc-head {
+    padding: 8px 12px;
+    background: var(--navy-2);
+    color: var(--white);
+    border-radius: 8px 8px 0 0;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .pc.type-dc .pc-head {
+    background: linear-gradient(90deg, #0F1733 0%, #1E2761 100%);
+  }
+  .pc.type-attacker .pc-head {
+    background: linear-gradient(90deg, #7F1D1D 0%, #DC2626 100%);
+  }
+  .pc.type-attacker {
+    background: linear-gradient(180deg, #0F1733 0%, #1E2761 100%);
+    color: var(--white);
+  }
+  .pc-icon {
+    width: 28px; height: 28px;
+    background: rgba(202, 220, 252, 0.18);
+    border-radius: 5px;
+    display: grid; place-items: center;
+    font-size: 14px;
+    flex: 0 0 28px;
+  }
+  .pc-title-wrap { flex: 1; min-width: 0; }
+  .pc-title {
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pc-role {
+    font-size: 10px;
+    opacity: 0.8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pc-body {
+    padding: 8px 12px;
+  }
+  .pc-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 2px 0;
+    font-size: 10px;
+  }
+  .pc-row .lbl { color: var(--slate); }
+  .pc-row .val {
+    font-family: 'Consolas', monospace;
+    color: var(--navy);
+    font-weight: 600;
+  }
+  .pc.type-attacker .pc-row .lbl { color: var(--slate-2); }
+  .pc.type-attacker .pc-row .val { color: var(--white); }
+
+  .pc-vault {
+    padding: 6px 12px 10px;
+    border-top: 1px solid #E2E8F0;
+  }
+  .pc.type-attacker .pc-vault { border-top-color: rgba(202, 220, 252, 0.18); }
+  .pc-vault-label {
+    font-size: 8px;
+    font-weight: 700;
+    color: var(--slate);
+    letter-spacing: 1.2px;
+    margin-bottom: 4px;
+  }
+  .pc.type-attacker .pc-vault-label { color: var(--slate-2); }
+
+  .key-badge {
+    display: flex; align-items: center; gap: 5px;
+    padding: 3px 6px;
+    background: rgba(15, 23, 51, 0.05);
+    border-radius: 3px;
+    font-size: 10px;
+    border-left: 3px solid var(--slate);
+    margin: 2px 0;
+    animation: keyEnter 0.4s ease-out;
+    line-height: 1.2;
+  }
+  .pc.type-attacker .key-badge {
+    background: rgba(202, 220, 252, 0.08);
+    color: var(--ice);
+  }
+  .key-badge.k-client { border-left-color: var(--k-client); }
+  .key-badge.k-krbtgt { border-left-color: var(--k-krbtgt); }
+  .key-badge.k-service { border-left-color: var(--k-service); }
+  .key-badge.k-K1 { border-left-color: var(--k-K1); }
+  .key-badge.k-K2 { border-left-color: var(--k-K2); }
+  .key-badge.k-machine { border-left-color: var(--k-machine); }
+  .key-badge.k-srvchal { border-left-color: var(--k-srvchal); }
+  .key-badge.k-cap {
+    border-left-color: var(--red-warn);
+    background: rgba(220, 38, 38, 0.14);
+    color: #FCA5A5;
+    font-style: italic;
+  }
+  .key-badge .key-icon { font-size: 9px; opacity: 0.7; }
+
+  @keyframes keyEnter {
+    from { opacity: 0; transform: translateX(-6px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  /* hierarchy hint pill on DC */
+  .auth-badge {
+    position: absolute;
+    top: -10px;
+    right: -8px;
+    background: var(--amber);
+    color: var(--navy);
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  }
+
+  /* ============ PACKET ANIMATION ============ */
+  .packet-layer {
+    position: fixed;
+    top: 60px;
+    left: 0; right: 0;
+    height: 420px;
+    pointer-events: none;
+    z-index: 50;
+  }
+  .packet {
+    position: absolute;
+    background: var(--ice);
+    color: var(--navy);
+    padding: 6px 12px;
+    border-radius: 4px;
+    font-weight: 700;
+    font-size: 11px;
+    font-family: 'Consolas', monospace;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55), 0 0 0 2px var(--navy);
+    transition: transform 1.3s cubic-bezier(0.55, 0, 0.45, 1), opacity 0.3s;
+    white-space: nowrap;
+    z-index: 51;
+    pointer-events: none;
+  }
+  .packet.captured {
+    background: var(--red-warn);
+    color: var(--white);
+    box-shadow: 0 4px 18px rgba(220, 38, 38, 0.55), 0 0 0 2px var(--navy);
+  }
+
+  /* svg line styles */
+  .conn-line {
+    stroke: rgba(202, 220, 252, 0.20);
+    stroke-width: 1.5;
+    fill: none;
+    transition: stroke 0.3s, stroke-width 0.3s, opacity 0.3s;
+  }
+  .conn-line.trust {
+    stroke: rgba(202, 220, 252, 0.35);
+    stroke-width: 1.8;
+  }
+  .conn-line.peer {
+    stroke: rgba(202, 220, 252, 0.20);
+    stroke-dasharray: 5, 5;
+  }
+  .conn-line.lan {
+    stroke: rgba(220, 38, 38, 0.25);
+    stroke-dasharray: 3, 6;
+    stroke-width: 1.3;
+  }
+  .conn-line.active {
+    stroke: var(--ice);
+    stroke-width: 3;
+    opacity: 1;
+    stroke-dasharray: none;
+    filter: drop-shadow(0 0 6px rgba(202, 220, 252, 0.7));
+  }
+  .conn-line.active.captured {
+    stroke: var(--red-warn);
+    filter: drop-shadow(0 0 6px rgba(220, 38, 38, 0.7));
+  }
+
+  /* annotation labels on connection lines */
+  .conn-label {
+    font-size: 9px;
+    fill: var(--slate-2);
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    paint-order: stroke;
+    stroke: var(--navy);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+  }
+
+  /* ============ CONTROL BAR ============ */
+  .controls {
+    position: fixed;
+    top: 480px;
+    left: 0; right: 0;
+    height: 56px;
+    background: rgba(30, 39, 97, 0.55);
+    border-top: 1px solid rgba(202, 220, 252, 0.1);
+    border-bottom: 1px solid rgba(202, 220, 252, 0.1);
+    display: flex; align-items: center;
+    padding: 0 24px;
+    gap: 10px;
+    z-index: 80;
+  }
+  .ctrl-btn {
+    padding: 7px 12px;
+    background: rgba(202, 220, 252, 0.08);
+    border: 1px solid rgba(202, 220, 252, 0.2);
+    color: var(--ice);
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    transition: all 0.15s;
+  }
+  .ctrl-btn:hover:not(:disabled) { background: rgba(202, 220, 252, 0.15); }
+  .ctrl-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .ctrl-btn.primary {
+    background: var(--ice);
+    color: var(--navy);
+    border-color: var(--ice);
+  }
+
+  .step-info {
+    flex: 1;
+    display: flex; align-items: center;
+    gap: 12px;
+    overflow: hidden;
+  }
+  .step-num {
+    font-family: 'Consolas', monospace;
+    font-size: 11px;
+    color: var(--slate-2);
+    padding: 3px 7px;
+    background: rgba(202, 220, 252, 0.06);
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .step-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--white);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .step-sub {
+    font-size: 11px;
+    color: var(--slate-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ============ INFO PANELS ============ */
+  .info-panels {
+    position: fixed;
+    top: 536px;
+    bottom: 0;
+    left: 0; right: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: rgba(202, 220, 252, 0.10);
+    z-index: 70;
+  }
+  .panel {
+    background: rgba(15, 23, 51, 0.92);
+    padding: 16px 22px;
+    overflow-y: auto;
+  }
+  .panel-label {
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--slate-2);
+    letter-spacing: 1.5px;
+    margin-bottom: 6px;
+  }
+  .panel-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--white);
+    margin-bottom: 8px;
+  }
+  .panel-body-text {
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--ice);
+  }
+  .attack-note {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: rgba(220, 38, 38, 0.12);
+    border-left: 3px solid var(--red-warn);
+    border-radius: 4px;
+  }
+  .attack-note-label {
+    font-size: 9px;
+    font-weight: 700;
+    color: #FCA5A5;
+    letter-spacing: 1.5px;
+    margin-bottom: 3px;
+  }
+  .attack-note-text {
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--ice);
+  }
+
+  /* ============ PACKET INSPECTOR ============ */
+  .packet-name {
+    display: inline-block;
+    background: var(--ice);
+    color: var(--navy);
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-family: 'Consolas', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    margin-bottom: 10px;
+  }
+  .packet-name.captured { background: var(--red-warn); color: var(--white); }
+
+  .field {
+    display: flex;
+    padding: 4px 0;
+    border-bottom: 1px solid rgba(202, 220, 252, 0.08);
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  .field:last-child { border-bottom: none; }
+  .field-label {
+    flex: 0 0 130px;
+    font-family: 'Consolas', monospace;
+    color: var(--slate-2);
+    padding-right: 10px;
+  }
+  .field-value {
+    flex: 1;
+    color: var(--white);
+    font-family: 'Consolas', monospace;
+    word-break: break-word;
+  }
+
+  .enc-block {
+    margin: 5px 0;
+    padding: 7px 9px 7px 12px;
+    background: rgba(202, 220, 252, 0.04);
+    border-left: 3px solid var(--slate);
+    border-radius: 0 4px 4px 0;
+  }
+  .enc-block.k-client { border-left-color: var(--k-client); background: rgba(59, 130, 246, 0.10); }
+  .enc-block.k-krbtgt { border-left-color: var(--k-krbtgt); background: rgba(245, 158, 11, 0.10); }
+  .enc-block.k-service { border-left-color: var(--k-service); background: rgba(220, 38, 38, 0.08); }
+  .enc-block.k-K1 { border-left-color: var(--k-K1); background: rgba(16, 185, 129, 0.08); }
+  .enc-block.k-K2 { border-left-color: var(--k-K2); background: rgba(6, 182, 212, 0.08); }
+  .enc-block.k-machine { border-left-color: var(--k-machine); background: rgba(139, 92, 246, 0.10); }
+
+  .enc-header {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--slate-2);
+    letter-spacing: 0.6px;
+    margin-bottom: 5px;
+    text-transform: uppercase;
+  }
+  .enc-tag {
+    padding: 2px 7px;
+    border-radius: 3px;
+    font-size: 9px;
+    background: rgba(202, 220, 252, 0.1);
+    font-family: 'Consolas', monospace;
+    color: var(--ice);
+  }
+  .enc-block.k-client .enc-tag { background: rgba(59, 130, 246, 0.25); color: #93C5FD; }
+  .enc-block.k-krbtgt .enc-tag { background: rgba(245, 158, 11, 0.30); color: #FCD34D; }
+  .enc-block.k-service .enc-tag { background: rgba(220, 38, 38, 0.25); color: #FCA5A5; }
+  .enc-block.k-K1 .enc-tag { background: rgba(16, 185, 129, 0.25); color: #6EE7B7; }
+  .enc-block.k-K2 .enc-tag { background: rgba(6, 182, 212, 0.25); color: #67E8F9; }
+  .enc-block.k-machine .enc-tag { background: rgba(139, 92, 246, 0.30); color: #C4B5FD; }
+
+  .crack-result {
+    margin-top: 10px;
+    padding: 12px;
+    background: rgba(245, 158, 11, 0.12);
+    border-left: 3px solid var(--amber);
+    border-radius: 4px;
+    font-family: 'Consolas', monospace;
+    font-size: 11px;
+    color: var(--ice);
+    line-height: 1.5;
+  }
+  .crack-result .recovered {
+    margin-top: 8px;
+    padding: 7px;
+    background: var(--green-ok);
+    color: var(--navy);
+    border-radius: 3px;
+    font-weight: 700;
+    text-align: center;
+    font-size: 12px;
+  }
+
+  /* ============ LEGEND ============ */
+  .legend {
+    position: fixed;
+    bottom: 10px; right: 10px;
+    background: rgba(15, 23, 51, 0.92);
+    border: 1px solid rgba(202, 220, 252, 0.15);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: 10px;
+    z-index: 95;
+    max-width: 220px;
+  }
+  .legend-title {
+    font-weight: 700;
+    color: var(--slate-2);
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+    font-size: 9px;
+  }
+  .legend-row {
+    display: flex; align-items: center; gap: 6px;
+    color: var(--ice);
+    margin: 3px 0;
+  }
+  .legend-swatch {
+    width: 14px; height: 4px;
+    border-radius: 2px;
+  }
+  .legend-line {
+    width: 18px; height: 2px;
+    background: var(--ice); opacity: 0.4;
+  }
+  .legend-line.peer { background: transparent; border-top: 2px dashed rgba(202, 220, 252, 0.35); height: 0; }
+  .legend-line.lan { background: transparent; border-top: 2px dashed rgba(220, 38, 38, 0.5); height: 0; }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(202, 220, 252, 0.2); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(202, 220, 252, 0.35); }
+</style>
+</head>
+<body>
+
+<!-- ============ TOP BAR ============ -->
+<div class="topbar">
+  <div class="brand">
+    <div class="brand-mark">A</div>
+    <div>
+      Authentication Protocol Simulator
+      <span class="brand-sub">NTLM · Kerberos · Roasting attacks · GOAD-Light topology</span>
+    </div>
+  </div>
+  <div class="mode-tabs" id="modeTabs"></div>
+</div>
+
+<!-- ============ STAGE ============ -->
+<div class="stage" id="stage">
+  <div class="grid-bg"></div>
+  <svg class="topology-svg" id="topologySvg"></svg>
+  <!-- PC cards injected by JS -->
+</div>
+
+<!-- packet animation overlay -->
+<div class="packet-layer" id="packetLayer"></div>
+
+<!-- ============ CONTROLS ============ -->
+<div class="controls">
+  <button class="ctrl-btn" id="resetBtn">⟲ Reset</button>
+  <button class="ctrl-btn" id="prevBtn">◂ Prev</button>
+  <button class="ctrl-btn primary" id="nextBtn">Next ▸</button>
+  <button class="ctrl-btn" id="playBtn">▶ Auto-play</button>
+  <div class="step-info">
+    <span class="step-num"><span id="stepIdx">0</span> / <span id="stepTotal">0</span></span>
+    <span class="step-title" id="stepTitle">—</span>
+    <span class="step-sub" id="stepSub"></span>
+  </div>
+</div>
+
+<!-- ============ INFO PANELS ============ -->
+<div class="info-panels">
+  <div class="panel">
+    <div class="panel-label">STEP EXPLANATION</div>
+    <div class="panel-title" id="leftTitle">Welcome</div>
+    <div class="panel-body-text" id="leftBody">Pick a mode at the top right. Then step through the protocol with the controls — watch the packets flow between the PCs, and the inspector below will break down what's inside each one.</div>
+    <div id="attackNote"></div>
+  </div>
+  <div class="panel">
+    <div class="panel-label">PACKET INSPECTOR</div>
+    <div id="packetInspector">
+      <em style="color: var(--slate-2); font-size: 12.5px;">No packet yet — press Next ▸ to begin.</em>
+    </div>
+  </div>
+</div>
+
+<!-- ============ LEGEND ============ -->
+<div class="legend">
+  <div class="legend-title">ENCRYPTION KEYS</div>
+  <div class="legend-row"><span class="legend-swatch" style="background: var(--k-client)"></span>User NT hash</div>
+  <div class="legend-row"><span class="legend-swatch" style="background: var(--k-krbtgt)"></span>krbtgt master key</div>
+  <div class="legend-row"><span class="legend-swatch" style="background: var(--k-service)"></span>Service NT hash</div>
+  <div class="legend-row"><span class="legend-swatch" style="background: var(--k-K1)"></span>Session key K1</div>
+  <div class="legend-row"><span class="legend-swatch" style="background: var(--k-K2)"></span>Session key K2</div>
+  <div class="legend-row"><span class="legend-swatch" style="background: var(--k-machine)"></span>Machine acct (Netlogon)</div>
+  <div class="legend-title" style="margin-top: 8px;">NETWORK LINES</div>
+  <div class="legend-row"><span class="legend-line"></span>Domain trust</div>
+  <div class="legend-row"><span class="legend-line peer"></span>Peer LAN</div>
+  <div class="legend-row"><span class="legend-line lan"></span>Attacker reachable</div>
+</div>
+
+<script>
+// ===================================================================
+// PCs — fixed positions for hierarchical topology
+// ===================================================================
+
+const PCS = {
+  dc: {
+    icon: '🏛',
+    title: 'winterfell',
+    role: 'Domain Controller',
+    type: 'dc',
+    rows: [
+      { lbl: 'IP', val: '192.168.177.11' },
+      { lbl: 'OS', val: 'Win Server 2019' },
+      { lbl: 'Domain', val: 'north.sevenkingdoms' }
+    ],
+    badge: 'AUTHORITY',
+    pos: { xPct: 0.50, y: 22, anchor: 'center' }
+  },
+  workstation: {
+    icon: '💻',
+    title: 'jon-pc',
+    role: 'Workstation · jon.snow logged in',
+    type: 'client',
+    rows: [
+      { lbl: 'IP', val: '192.168.177.50' },
+      { lbl: 'OS', val: 'Windows 10' },
+      { lbl: 'Role', val: 'Domain member' }
+    ],
+    pos: { xPct: 0.13, y: 250, anchor: 'left' }
+  },
+  fileserver: {
+    icon: '🗄',
+    title: 'braavos',
+    role: 'File Server · SMB/CIFS · WinRM',
+    type: 'service',
+    rows: [
+      { lbl: 'IP', val: '192.168.177.20' },
+      { lbl: 'OS', val: 'Win Server 2019' },
+      { lbl: 'Role', val: 'Domain member' }
+    ],
+    pos: { xPct: 0.50, y: 250, anchor: 'center' }
+  },
+  attacker: {
+    icon: '💀',
+    title: 'kali',
+    role: 'Attacker · Outside trust',
+    type: 'attacker',
+    rows: [
+      { lbl: 'IP', val: '192.168.177.100' },
+      { lbl: 'OS', val: 'Kali Linux' },
+      { lbl: 'Role', val: 'Same subnet · no trust' }
+    ],
+    pos: { xPct: 0.87, y: 250, anchor: 'right' }
+  }
+};
+
+// Connection topology — what's wired to what
+const CONNECTIONS = [
+  { a: 'dc', b: 'workstation', kind: 'trust', label: 'domain' },
+  { a: 'dc', b: 'fileserver',  kind: 'trust', label: 'domain' },
+  { a: 'workstation', b: 'fileserver', kind: 'peer', label: 'LAN' },
+  { a: 'dc', b: 'attacker',          kind: 'lan' },
+  { a: 'workstation', b: 'attacker', kind: 'lan' },
+  { a: 'fileserver', b: 'attacker',  kind: 'lan' }
+];
+
+// ===================================================================
+// KEYS — colour-coded for inspector + vault
+// ===================================================================
+
+const KEYS = {
+  userhash:    { label: "Jon's NT hash",          color: 'k-client'  },
+  krbtgt:      { label: 'krbtgt hash',            color: 'k-krbtgt'  },
+  cifshash:    { label: 'cifs/braavos hash',      color: 'k-service' },
+  K1:          { label: 'Session key K1',         color: 'k-K1'      },
+  K2:          { label: 'Session key K2',         color: 'k-K2'      },
+  srvmachine:  { label: 'braavos$ machine',       color: 'k-machine' },
+  Kn:          { label: 'NTLM session key',       color: 'k-machine' },
+
+  // attack-mode variants
+  brandonhash: { label: "Brandon's NT hash",      color: 'k-client'  },
+  samhash:     { label: 'samwell.tarly NT hash',  color: 'k-client'  },
+  mssqlhash:   { label: 'svc_mssql NT hash',      color: 'k-service' }
+};
+
+// ===================================================================
+// MODES
+// ===================================================================
+
+const MODES = {
+  // ---------------------------------------------------------------
+  ntlm: {
+    name: 'NTLM Auth',
+    description: "Legacy challenge-response. The server can't validate the response itself — it forwards every login to the DC via the Netlogon secure channel. Notice the server↔DC traffic during the flow; that's what Kerberos eliminates.",
+    pcsShown: { dc: true, workstation: true, fileserver: true, attacker: false },
+    initialVault: {
+      dc:          ['krbtgt', 'userhash', 'srvmachine'],
+      workstation: ['userhash'],
+      fileserver:  ['srvmachine'],
+      attacker:    []
+    },
+    steps: [
+      {
+        title: 'NTLM Type 1 — NEGOTIATE',
+        sub: 'Client opens SMB, advertises capabilities',
+        from: 'workstation', to: 'fileserver',
+        explanation: "Jon's workstation opens an SMB session to the file server. The first NTLM message — Type 1 — is pure protocol negotiation: which features does the client support? NTLMv2? Signing? Sealing? No credentials transmitted yet. The server doesn't yet know who's connecting.",
+        packet: {
+          name: 'NTLM Type 1 (NEGOTIATE)',
+          fields: [
+            { label: 'MessageType', value: '1' },
+            { label: 'NegotiateFlags', value: 'NTLMv2 | Signing | Sealing | Unicode' },
+            { label: 'DomainName', value: '(empty)' },
+            { label: 'Workstation', value: 'jon-pc' }
+          ],
+          encBlocks: []
+        },
+        vaultAfter: null
+      },
+      {
+        title: 'NTLM Type 2 — CHALLENGE',
+        sub: 'Server generates a random challenge',
+        from: 'fileserver', to: 'workstation',
+        explanation: "The server generates an 8-byte random value — the server challenge — and sends it back. This challenge seeds the entire authentication. Crucial point: the server cannot validate the upcoming response on its own; it does not have Jon's NT hash. Only the DC has that. The server is a relay, not a verifier.",
+        packet: {
+          name: 'NTLM Type 2 (CHALLENGE)',
+          fields: [
+            { label: 'MessageType', value: '2' },
+            { label: 'TargetName', value: 'NORTH.SEVENKINGDOMS.LOCAL' },
+            { label: 'ServerChallenge', value: '0x A8F2 9C71 4B5D 8E03' },
+            { label: 'TargetInfo', value: '{netbios, dns, timestamp}' }
+          ],
+          encBlocks: []
+        },
+        vaultAfter: null
+      },
+      {
+        title: 'NTLM Type 3 — AUTHENTICATE',
+        sub: 'Client proves it knows the NT hash, without sending it',
+        from: 'workstation', to: 'fileserver',
+        explanation: "The workstation computes NTLMv2 response: HMAC-MD5 over (server challenge + client challenge + timestamp + …) keyed by the NTLMv2 hash. The NTLMv2 hash is itself HMAC-MD5(NT hash, UPPERCASE(username) + domain). The response proves possession of the NT hash without ever transmitting it.",
+        packet: {
+          name: 'NTLM Type 3 (AUTHENTICATE)',
+          fields: [
+            { label: 'MessageType', value: '3' },
+            { label: 'UserName', value: 'jon.snow' },
+            { label: 'DomainName', value: 'NORTH' },
+            { label: 'Workstation', value: 'jon-pc' },
+            { label: 'ClientChallenge', value: '0x 31F4 B8E2 A6C5 7902' }
+          ],
+          encBlocks: [
+            { key: 'k-client', label: 'NtChallengeResponse', tag: 'HMAC keyed by NT hash',
+              fields: [
+                { label: '(HMAC output)', value: '0x A4F8 21C9 7E03 …' },
+                { label: 'inputs', value: 'server-chal + client-chal + ts' }
+              ]
+            }
+          ]
+        },
+        vaultAfter: null
+      },
+      {
+        title: 'NETLOGON validate',
+        sub: 'Server asks the DC to verify — pass-through auth',
+        from: 'fileserver', to: 'dc',
+        explanation: "The server holds an NTLMv2 response it can't verify. It opens a Netlogon RPC call to the DC and forwards the entire NTLM exchange. The Netlogon channel is encrypted with a session key derived from the server's machine account password (braavos$) — established when the server joined the domain. THIS IS THE STEP KERBEROS ELIMINATES.",
+        packet: {
+          name: 'NetrLogonSamLogonEx',
+          fields: [
+            { label: 'RPC method', value: 'NetrLogonSamLogonEx' },
+            { label: 'LogonLevel', value: 'NetlogonNetworkInformation' }
+          ],
+          encBlocks: [
+            { key: 'k-machine', label: 'Netlogon secure channel', tag: 'enc with braavos$ session key',
+              fields: [
+                { label: 'username', value: 'jon.snow' },
+                { label: 'domain', value: 'NORTH' },
+                { label: 'server challenge', value: '0x A8F2 …' },
+                { label: 'client challenge', value: '0x 31F4 …' },
+                { label: 'NtChallengeResponse', value: '0x A4F8 …' }
+              ]
+            }
+          ]
+        },
+        attack: {
+          title: 'WHY NTLM RELAY EXISTS',
+          text: "Because the workstation's NTLMv2 response is bound to the SERVER CHALLENGE — and not to the server's identity — an attacker who controls the server can substitute a different target. They forward the same client response to a DIFFERENT server (with signing disabled) and authenticate as Jon there. Phase 6 of the GOAD-Light field guide."
+        },
+        vaultAfter: null
+      },
+      {
+        title: 'NETLOGON ACK',
+        sub: 'DC verifies the response and returns success',
+        from: 'dc', to: 'fileserver',
+        explanation: "The DC retrieves Jon's NT hash from its database, re-computes the expected NTLMv2 response using the same inputs the server forwarded, and compares. Match → STATUS_SUCCESS plus Jon's identity (SID, group memberships) and an NTLM session key for SMB signing/sealing. All under the Netlogon secure channel.",
+        packet: {
+          name: 'NetrLogonSamLogonEx Response',
+          fields: [
+            { label: 'NTSTATUS', value: 'STATUS_SUCCESS' }
+          ],
+          encBlocks: [
+            { key: 'k-machine', label: 'Netlogon secure channel', tag: 'enc with braavos$ session key',
+              fields: [
+                { label: 'User SID', value: 'S-1-5-21-…-1107' },
+                { label: 'Groups', value: 'Domain Users, R&D' },
+                { label: 'NTLM session key', value: 'Kn' }
+              ]
+            }
+          ]
+        },
+        vaultAfter: { fileserver: ['srvmachine', 'Kn'] }
+      },
+      {
+        title: 'SMB session granted',
+        sub: 'Server returns Session Setup success',
+        from: 'fileserver', to: 'workstation',
+        explanation: "The server completes the SMB Session Setup and returns success. Jon now has authenticated access; subsequent SMB operations on this connection use Kn for signing. THE TEACHING MOMENT: the server contacted the DC for THIS authentication. Every new SMB session triggers a fresh Netlogon round-trip. With thousands of clients, this is a real load on the DC — and one of the historical motivations for Kerberos.",
+        packet: {
+          name: 'SMB Session Setup Response',
+          fields: [
+            { label: 'NTSTATUS', value: 'STATUS_SUCCESS' },
+            { label: 'SessionFlags', value: '0x0001 (signing enabled)' }
+          ],
+          encBlocks: []
+        },
+        vaultAfter: { workstation: ['userhash', 'Kn'] }
+      }
+    ]
+  },
+
+  // ---------------------------------------------------------------
+  kerberos: {
+    name: 'Kerberos Auth',
+    description: 'Ticket-based authentication. The workstation talks to the KDC ONCE to get tickets, then presents tickets directly to services. Watch where the packets go — no server↔DC traffic for service access. That is the Kerberos advantage.',
+    pcsShown: { dc: true, workstation: true, fileserver: true, attacker: false },
+    initialVault: {
+      dc:          ['krbtgt', 'userhash', 'cifshash'],
+      workstation: ['userhash'],
+      fileserver:  ['cifshash'],
+      attacker:    []
+    },
+    steps: [
+      {
+        title: 'AS-REQ',
+        sub: 'Authentication Service Request — request a TGT',
+        from: 'workstation', to: 'dc',
+        explanation: "Jon's workstation asks the KDC for a TGT (Ticket Granting Ticket). To prove identity without sending the password, the client encrypts the current timestamp with Jon's long-term key — the NT hash derived from his password. The KDC will decrypt and verify the timestamp is fresh. This is pre-authentication.",
+        packet: {
+          name: 'AS-REQ',
+          fields: [
+            { label: 'cname', value: 'jon.snow' },
+            { label: 'realm', value: 'NORTH.SEVENKINGDOMS.LOCAL' },
+            { label: 'sname', value: 'krbtgt/NORTH.SEVENKINGDOMS.LOCAL' },
+            { label: 'nonce', value: '0x4f8b21a3' }
+          ],
+          encBlocks: [
+            { key: 'k-client', label: 'PA-ENC-TIMESTAMP', tag: 'enc with userhash',
+              fields: [{ label: 'timestamp', value: '2026-05-13T14:22:08Z' }] }
+          ]
+        },
+        vaultAfter: null
+      },
+      {
+        title: 'AS-REP',
+        sub: 'KDC issues TGT + session key K1',
+        from: 'dc', to: 'workstation',
+        explanation: "The KDC decrypts the timestamp with Jon's hash from AD. Valid → returns two things: a TGT encrypted with krbtgt's hash (opaque to Jon — only the KDC can read it later) and a session key K1 encrypted with Jon's hash. Jon decrypts K1; he now shares a secret with the KDC.",
+        packet: {
+          name: 'AS-REP',
+          fields: [
+            { label: 'cname', value: 'jon.snow' }
+          ],
+          encBlocks: [
+            { key: 'k-krbtgt', label: 'TGT', tag: 'enc with krbtgt',
+              fields: [
+                { label: 'principal', value: 'jon.snow' },
+                { label: 'session_key', value: 'K1' },
+                { label: 'validity', value: '10h' },
+                { label: 'PAC', value: '{SID, groups, …}' }
+              ] },
+            { key: 'k-client', label: 'enc-part', tag: 'enc with userhash',
+              fields: [
+                { label: 'session_key', value: 'K1' },
+                { label: 'validity', value: '10h' },
+                { label: 'nonce echo', value: '0x4f8b21a3' }
+              ] }
+          ]
+        },
+        vaultAfter: { workstation: ['userhash', 'K1'] }
+      },
+      {
+        title: 'TGS-REQ',
+        sub: 'Ask the KDC for a ticket to cifs/braavos',
+        from: 'workstation', to: 'dc',
+        explanation: "Jon wants to access cifs/braavos. He sends the TGT back to the KDC plus a fresh authenticator (cname + timestamp, encrypted with K1). The KDC unwraps the TGT with krbtgt's hash, extracts K1, then uses K1 to verify the authenticator. The fresh timestamp prevents replay.",
+        packet: {
+          name: 'TGS-REQ',
+          fields: [
+            { label: 'sname', value: 'cifs/braavos.north.sevenkingdoms.local' },
+            { label: 'nonce', value: '0x6e9a47cd' }
+          ],
+          encBlocks: [
+            { key: 'k-krbtgt', label: 'TGT (replayed)', tag: 'enc with krbtgt',
+              fields: [{ label: '(opaque to Jon)', value: '…' }] },
+            { key: 'k-K1', label: 'Authenticator', tag: 'enc with K1',
+              fields: [
+                { label: 'cname', value: 'jon.snow' },
+                { label: 'timestamp', value: '2026-05-13T14:22:11Z' }
+              ] }
+          ]
+        },
+        vaultAfter: null
+      },
+      {
+        title: 'TGS-REP',
+        sub: 'KDC issues a service ticket for cifs/braavos',
+        from: 'dc', to: 'workstation',
+        explanation: "The KDC issues a Service Ticket for cifs/braavos. The ticket is encrypted with the SERVICE account's NT hash — only braavos can read it. Inside is a new session key K2 for Jon to use with the service. K2 is also sent to Jon, encrypted with K1.",
+        packet: {
+          name: 'TGS-REP',
+          fields: [
+            { label: 'cname', value: 'jon.snow' }
+          ],
+          encBlocks: [
+            { key: 'k-service', label: 'Service Ticket', tag: 'enc with cifs/braavos hash',
+              fields: [
+                { label: 'principal', value: 'jon.snow' },
+                { label: 'session_key', value: 'K2' },
+                { label: 'validity', value: '10h' },
+                { label: 'PAC', value: '{SID, groups, …}' }
+              ] },
+            { key: 'k-K1', label: 'enc-part', tag: 'enc with K1',
+              fields: [
+                { label: 'session_key', value: 'K2' }
+              ] }
+          ]
+        },
+        vaultAfter: { workstation: ['userhash', 'K1', 'K2'] }
+      },
+      {
+        title: 'AP-REQ',
+        sub: 'Present the ticket directly to the service — no DC involved',
+        from: 'workstation', to: 'fileserver',
+        explanation: "Jon presents the Service Ticket to braavos along with a fresh authenticator (encrypted with K2). The service decrypts the ticket with its own NT hash, recovers K2, then uses K2 to verify the authenticator. The PAC inside the ticket carries Jon's group memberships — that drives authorisation. KEY: the service did not contact the DC.",
+        packet: {
+          name: 'AP-REQ',
+          fields: [],
+          encBlocks: [
+            { key: 'k-service', label: 'Service Ticket', tag: 'enc with cifs/braavos hash',
+              fields: [{ label: '(decrypted locally by service)', value: 'session_key=K2, PAC' }] },
+            { key: 'k-K2', label: 'Authenticator', tag: 'enc with K2',
+              fields: [
+                { label: 'cname', value: 'jon.snow' },
+                { label: 'timestamp', value: '2026-05-13T14:22:14Z' }
+              ] }
+          ]
+        },
+        vaultAfter: { fileserver: ['cifshash', 'K2'] }
+      },
+      {
+        title: 'AP-REP',
+        sub: 'Optional mutual auth — service proves identity to client',
+        from: 'fileserver', to: 'workstation',
+        explanation: "For mutual authentication, the service returns Jon's authenticator timestamp encrypted with K2. Jon verifies — confirming he's talking to the real service, not an impostor. The Kerberos exchange is complete. CONTRAST WITH NTLM: zero DC↔service traffic in this whole protocol. The DC was contacted only by the workstation, only at the start of the session.",
+        packet: {
+          name: 'AP-REP',
+          fields: [],
+          encBlocks: [
+            { key: 'k-K2', label: 'enc-part', tag: 'enc with K2',
+              fields: [{ label: 'timestamp echo', value: '2026-05-13T14:22:14Z' }] }
+          ]
+        },
+        vaultAfter: null
+      }
+    ]
+  },
+
+  // ---------------------------------------------------------------
+  asrep: {
+    name: 'AS-REP Roasting',
+    description: 'When a user has the DONT_REQ_PREAUTH flag set, anyone can request that user\'s AS-REP and crack it offline. No authentication required.',
+    pcsShown: { dc: true, workstation: false, fileserver: false, attacker: true },
+    initialVault: {
+      dc:          ['krbtgt', 'brandonhash'],
+      workstation: [],
+      fileserver:  [],
+      attacker:    []
+    },
+    pcOverrides: {
+      workstation: { title: 'brandon-pc', role: 'Brandon Stark · no pre-auth ⚠' }
+    },
+    steps: [
+      {
+        title: 'AS-REQ (no pre-auth)',
+        sub: 'Attacker requests TGT for a vulnerable user — no proof of identity',
+        from: 'attacker', to: 'dc',
+        explanation: "The attacker has no valid credentials. They craft an AS-REQ for brandon.stark and OMIT the PA-ENC-TIMESTAMP field. Normally the KDC rejects this. But Brandon's account has DONT_REQ_PREAUTH set (a legacy compatibility flag — Solaris clients, old MIT Kerberos). The KDC processes it.",
+        packet: {
+          name: 'AS-REQ',
+          fields: [
+            { label: 'cname', value: 'brandon.stark' },
+            { label: 'realm', value: 'NORTH.SEVENKINGDOMS.LOCAL' },
+            { label: 'sname', value: 'krbtgt/NORTH.SEVENKINGDOMS.LOCAL' },
+            { label: 'nonce', value: '0xa1b2c3d4' },
+            { label: '⚠ PA-ENC-TIMESTAMP', value: '(omitted)' }
+          ],
+          encBlocks: []
+        },
+        attack: {
+          title: 'PRE-AUTH BYPASS',
+          text: "DONT_REQ_PREAUTH is set per-account. Auditors miss it because everything else looks correct. Find vulnerable accounts: Get-ADUser -Filter {DoesNotRequirePreAuth -eq $true}"
+        },
+        vaultAfter: null
+      },
+      {
+        title: 'AS-REP',
+        sub: 'KDC returns AS-REP to an unauthenticated attacker',
+        from: 'dc', to: 'attacker',
+        explanation: "With no pre-auth to verify, the KDC returns the AS-REP. The TGT is opaque (encrypted with krbtgt). But the enc-part is encrypted with Brandon's NT hash — that's the crackable material. The attacker now holds an encrypted artifact whose key is Brandon's password. Crackable offline, no further protocol traffic, no detection.",
+        packet: {
+          name: 'AS-REP',
+          fields: [
+            { label: 'cname', value: 'brandon.stark' }
+          ],
+          encBlocks: [
+            { key: 'k-krbtgt', label: 'TGT', tag: 'enc with krbtgt',
+              fields: [{ label: '(useless to attacker)', value: 'opaque' }] },
+            { key: 'k-client', label: 'enc-part — CRACKABLE', tag: "enc with Brandon's hash",
+              fields: [
+                { label: 'session_key', value: 'K1' },
+                { label: 'validity', value: '10h' },
+                { label: 'nonce echo', value: '0xa1b2c3d4' }
+              ] }
+          ]
+        },
+        vaultAfter: { attacker: ['cap-asrep'] }
+      },
+      {
+        title: 'Capture',
+        sub: 'Save the ciphertext to disk for offline cracking',
+        from: null, to: null,
+        explanation: "Format the encrypted blob as hashcat input: $krb5asrep$23$brandon.stark@NORTH…<encrypted>. No further protocol activity. The KDC has handed an unauthenticated attacker a crackable artifact tied directly to Brandon's password.",
+        packet: {
+          name: 'Hashcat input',
+          captured: true,
+          fields: [
+            { label: 'hash mode', value: '18200 (Kerberos AS-REP)' },
+            { label: 'format',    value: '$krb5asrep$23$brandon.stark@…' },
+            { label: 'tool',      value: 'impacket-GetNPUsers' }
+          ],
+          encBlocks: []
+        },
+        vaultAfter: null
+      },
+      {
+        title: 'Crack',
+        sub: 'Recover plaintext password',
+        from: null, to: null,
+        explanation: "hashcat tries each candidate password: derive NT hash → attempt to decrypt the enc-part → check structure. If Brandon's password is in the wordlist, it falls in seconds. The attacker now has Brandon's plaintext credentials — usable for password spray, BloodHound enumeration, lateral movement.",
+        packet: {
+          name: 'Cracked',
+          captured: true,
+          fields: [],
+          encBlocks: [],
+          crack: {
+            command: 'hashcat -m 18200 brandon.hash rockyou.txt -r best64.rule',
+            output: 'Status...........: Cracked\nRecovered........: 1/1 (100.00%)\nTime.Estimated...: 3 secs',
+            recovered: 'brandon.stark : Direwolf2014!'
+          }
+        },
+        attack: {
+          title: 'DEFENCE',
+          text: 'Remove the DONT_REQ_PREAUTH flag wherever you find it; enforce long passphrases on accounts that legitimately require it. There is no detection at protocol level — the KDC behaves exactly as it is configured.'
+        },
+        vaultAfter: null
+      }
+    ]
+  },
+
+  // ---------------------------------------------------------------
+  kerberoast: {
+    name: 'Kerberoasting',
+    description: "Any authenticated user can request a service ticket for any SPN — the KDC doesn't check authorisation. The ticket carries crackable material encrypted with the service account hash.",
+    pcsShown: { dc: true, workstation: false, fileserver: true, attacker: true },
+    initialVault: {
+      dc:          ['krbtgt', 'samhash', 'mssqlhash'],
+      workstation: [],
+      fileserver:  ['mssqlhash'],
+      attacker:    ['samhash', 'K1']
+    },
+    pcOverrides: {
+      fileserver:  { title: 'mssql/db01', role: 'Service · weak password' },
+      attacker:    { title: 'kali', role: 'Authenticated as samwell.tarly' }
+    },
+    steps: [
+      {
+        title: 'Setup',
+        sub: 'Attacker is already authenticated — holds a TGT',
+        from: null, to: null,
+        explanation: "Kerberoasting is a post-authentication attack. The attacker has gone through AS-REQ / AS-REP using legitimate credentials (samwell.tarly:Heartsbane). They hold a valid TGT and session key K1. From the KDC's perspective, this is a normal domain user. samwell has no special permissions.",
+        packet: {
+          name: 'Initial state',
+          fields: [
+            { label: 'identity', value: 'samwell.tarly (domain user)' },
+            { label: 'holds',    value: 'TGT + session key K1' },
+            { label: 'goal',     value: 'request service ticket for mssql/db01' }
+          ],
+          encBlocks: []
+        },
+        vaultAfter: null
+      },
+      {
+        title: 'TGS-REQ',
+        sub: 'Request ticket for an SPN — no ACL check',
+        from: 'attacker', to: 'dc',
+        explanation: "samwell.tarly requests a service ticket for mssql/db01.north.sevenkingdoms.local — a service he doesn't actually use. The TGS-REQ is well-formed: valid TGT, fresh authenticator, valid SPN. The KDC validates cryptographically. It does NOT check whether samwell has permission to USE the service — authorisation is the service's job, not the KDC's.",
+        packet: {
+          name: 'TGS-REQ',
+          fields: [
+            { label: 'sname', value: 'mssql/db01.north.sevenkingdoms.local' },
+            { label: 'nonce', value: '0x71c4ab19' }
+          ],
+          encBlocks: [
+            { key: 'k-krbtgt', label: 'TGT', tag: 'enc with krbtgt',
+              fields: [{ label: "(samwell's genuine TGT)", value: '…' }] },
+            { key: 'k-K1', label: 'Authenticator', tag: 'enc with K1',
+              fields: [
+                { label: 'cname', value: 'samwell.tarly' },
+                { label: 'timestamp', value: '2026-05-13T14:24:02Z' }
+              ] }
+          ]
+        },
+        attack: {
+          title: 'NO ACL CHECK',
+          text: 'By design: the KDC issues tickets without authorising the requester. Result: any authenticated user can request crackable material for every service account in the domain. impacket-GetUserSPNs does the whole sweep in one command.'
+        },
+        vaultAfter: null
+      },
+      {
+        title: 'TGS-REP',
+        sub: 'KDC returns a service ticket encrypted with the service account hash',
+        from: 'dc', to: 'attacker',
+        explanation: "Normal service ticket. Encrypted with the mssql service account's NT hash. The attacker never plans to present this to mssql — they just want the ciphertext. Notice: the fileserver (mssql) was never contacted. No anomalous traffic to the service itself; only normal KDC requests, indistinguishable from legitimate Kerberos use.",
+        packet: {
+          name: 'TGS-REP',
+          fields: [
+            { label: 'cname', value: 'samwell.tarly' }
+          ],
+          encBlocks: [
+            { key: 'k-service', label: 'Service Ticket — CRACKABLE', tag: 'enc with svc_mssql hash',
+              fields: [
+                { label: 'principal', value: 'samwell.tarly' },
+                { label: 'session_key', value: 'K2' },
+                { label: 'validity', value: '10h' },
+                { label: 'PAC', value: '{SID, groups, …}' }
+              ] },
+            { key: 'k-K1', label: 'enc-part', tag: 'enc with K1',
+              fields: [{ label: 'session_key', value: 'K2' }] }
+          ]
+        },
+        vaultAfter: { attacker: ['samhash', 'K1', 'cap-tgsrep'] }
+      },
+      {
+        title: 'Capture',
+        sub: 'Save the ticket for offline cracking',
+        from: null, to: null,
+        explanation: "Extract the encrypted ticket from the TGS-REP and format it for hashcat. impacket-GetUserSPNs does all of this in one command, sweeping every SPN in the domain. Common SPNs in the wild: MSSQL, Exchange, SharePoint, IIS app pools, custom in-house apps — they typically run under user accounts with weak, ancient, rarely-rotated passwords.",
+        packet: {
+          name: 'Hashcat input',
+          captured: true,
+          fields: [
+            { label: 'hash mode', value: '13100 (Kerberos TGS-REP)' },
+            { label: 'format',    value: '$krb5tgs$23$*samwell$NORTH…$mssql/db01…' },
+            { label: 'tool',      value: 'impacket-GetUserSPNs' }
+          ],
+          encBlocks: []
+        },
+        vaultAfter: null
+      },
+      {
+        title: 'Crack',
+        sub: 'Recover the service account password',
+        from: null, to: null,
+        explanation: "hashcat tries each candidate. Service accounts frequently have predictable patterns — admins set them years ago and never rotated for fear of breaking production. Once cracked, service accounts often hold local admin (sometimes Domain Admin) on every host they run on. One cracked SPN can compromise a domain.",
+        packet: {
+          name: 'Cracked',
+          captured: true,
+          fields: [],
+          encBlocks: [],
+          crack: {
+            command: 'hashcat -m 13100 kerb.txt rockyou.txt -r best64.rule',
+            output: 'Status...........: Cracked\nRecovered........: 1/1 (100.00%)\nGuess.Base.......: rockyou.txt + best64.rule',
+            recovered: 'svc_mssql : Database#2018'
+          }
+        },
+        attack: {
+          title: 'DEFENCE',
+          text: 'Use Group Managed Service Accounts (gMSA) — 240-char random passwords, auto-rotated. For legacy accounts with SPNs, enforce 25+ character passphrases. Monitor for unusual volumes of TGS-REQs from a single user.'
+        },
+        vaultAfter: null
+      }
+    ]
+  }
+};
+
+// ===================================================================
+// STATE
+// ===================================================================
+
+const state = {
+  mode: 'ntlm',
+  step: -1,
+  playing: false,
+  playTimer: null,
+  currentVault: null
+};
+
+// ===================================================================
+// RENDERING
+// ===================================================================
+
+function renderModeTabs() {
+  const wrap = document.getElementById('modeTabs');
+  wrap.innerHTML = '';
+  Object.entries(MODES).forEach(([id, m]) => {
+    const btn = document.createElement('button');
+    btn.className = 'mode-btn' + (id === state.mode ? ' active' : '');
+    btn.textContent = m.name;
+    btn.onclick = () => setMode(id);
+    wrap.appendChild(btn);
+  });
+}
+
+function renderPCs() {
+  const stage = document.getElementById('stage');
+  // remove old PCs only — keep svg + grid-bg
+  Array.from(stage.querySelectorAll('.pc')).forEach(p => p.remove());
+
+  const mode = MODES[state.mode];
+
+  Object.entries(PCS).forEach(([id, pc]) => {
+    const override = mode.pcOverrides && mode.pcOverrides[id];
+    const title = override?.title || pc.title;
+    const role  = override?.role  || pc.role;
+    const shown = mode.pcsShown[id];
+
+    const card = document.createElement('div');
+    card.className = 'pc type-' + pc.type + (!shown ? ' dim' : '');
+    card.id = 'pc-' + id;
+
+    const rowsHtml = pc.rows.map(r =>
+      `<div class="pc-row"><span class="lbl">${r.lbl}</span><span class="val">${r.val}</span></div>`
+    ).join('');
+
+    card.innerHTML = `
+      ${pc.badge ? `<div class="auth-badge">${pc.badge}</div>` : ''}
+      <div class="pc-head">
+        <div class="pc-icon">${pc.icon}</div>
+        <div class="pc-title-wrap">
+          <div class="pc-title">${title}</div>
+          <div class="pc-role">${role}</div>
+        </div>
+      </div>
+      <div class="pc-body">${rowsHtml}</div>
+      <div class="pc-vault">
+        <div class="pc-vault-label">KNOWS</div>
+        <div class="vault" id="vault-${id}"></div>
+      </div>
+    `;
+    stage.appendChild(card);
+  });
+
+  positionPCs();
+
+  state.currentVault = JSON.parse(JSON.stringify(mode.initialVault));
+  renderVaults();
+}
+
+function positionPCs() {
+  const stage = document.getElementById('stage');
+  const stageW = stage.clientWidth;
+
+  Object.entries(PCS).forEach(([id, pc]) => {
+    const el = document.getElementById('pc-' + id);
+    if (!el) return;
+    const cardW = el.offsetWidth || 220;
+    let left;
+    if (pc.pos.anchor === 'left')     left = stageW * pc.pos.xPct;
+    else if (pc.pos.anchor === 'right') left = stageW * pc.pos.xPct - cardW;
+    else                                left = stageW * pc.pos.xPct - cardW / 2;
+    el.style.left = left + 'px';
+    el.style.top = pc.pos.y + 'px';
+  });
+
+  drawTopology();
+}
+
+function drawTopology() {
+  const svg = document.getElementById('topologySvg');
+  svg.innerHTML = '';
+  const stage = document.getElementById('stage');
+  const stageRect = stage.getBoundingClientRect();
+  const stageW = stage.clientWidth;
+  const stageH = stage.clientHeight;
+  svg.setAttribute('viewBox', `0 0 ${stageW} ${stageH}`);
+
+  CONNECTIONS.forEach(c => {
+    const a = document.getElementById('pc-' + c.a);
+    const b = document.getElementById('pc-' + c.b);
+    if (!a || !b) return;
+
+    const aR = a.getBoundingClientRect();
+    const bR = b.getBoundingClientRect();
+    const x1 = aR.left + aR.width / 2 - stageRect.left;
+    const y1 = aR.top  + aR.height / 2 - stageRect.top;
+    const x2 = bR.left + bR.width / 2 - stageRect.left;
+    const y2 = bR.top  + bR.height / 2 - stageRect.top;
+
+    // pull endpoints inward so they don't cross under the cards
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    const padA = Math.min(aR.width, aR.height) / 2 - 6;
+    const padB = Math.min(bR.width, bR.height) / 2 - 6;
+    const sx = x1 + (dx / len) * padA;
+    const sy = y1 + (dy / len) * padA;
+    const ex = x2 - (dx / len) * padB;
+    const ey = y2 - (dy / len) * padB;
+
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', sx);
+    line.setAttribute('y1', sy);
+    line.setAttribute('x2', ex);
+    line.setAttribute('y2', ey);
+    line.setAttribute('class', 'conn-line ' + c.kind);
+    line.setAttribute('data-pair', [c.a, c.b].sort().join('|'));
+    svg.appendChild(line);
+
+    // small label
+    if (c.label) {
+      const lbl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      lbl.setAttribute('x', (sx + ex) / 2);
+      lbl.setAttribute('y', (sy + ey) / 2 - 4);
+      lbl.setAttribute('text-anchor', 'middle');
+      lbl.setAttribute('class', 'conn-label');
+      lbl.textContent = c.label;
+      svg.appendChild(lbl);
+    }
+  });
+}
+
+function renderVaults() {
+  Object.entries(state.currentVault).forEach(([pcId, keys]) => {
+    const v = document.getElementById('vault-' + pcId);
+    if (!v) return;
+    v.innerHTML = '';
+    keys.forEach(keyId => v.appendChild(renderKeyBadge(keyId)));
+  });
+}
+
+function renderKeyBadge(keyId) {
+  if (keyId === 'cap-asrep') {
+    const b = document.createElement('div');
+    b.className = 'key-badge k-cap';
+    b.innerHTML = `<span class="key-icon">📦</span> Captured AS-REP`;
+    return b;
+  }
+  if (keyId === 'cap-tgsrep') {
+    const b = document.createElement('div');
+    b.className = 'key-badge k-cap';
+    b.innerHTML = `<span class="key-icon">📦</span> Captured TGS-REP`;
+    return b;
+  }
+  const k = KEYS[keyId];
+  if (!k) return document.createElement('div');
+  const b = document.createElement('div');
+  b.className = 'key-badge ' + k.color;
+  b.innerHTML = `<span class="key-icon">🔑</span> ${k.label}`;
+  return b;
+}
+
+// ===================================================================
+// PACKET ANIMATION
+// ===================================================================
+
+function clearPackets() {
+  document.getElementById('packetLayer').innerHTML = '';
+  document.querySelectorAll('.conn-line').forEach(l => l.classList.remove('active', 'captured'));
+}
+
+function animatePacket(fromId, toId, label, captured) {
+  clearPackets();
+  if (!fromId || !toId) return;
+
+  const fromEl = document.getElementById('pc-' + fromId);
+  const toEl = document.getElementById('pc-' + toId);
+  if (!fromEl || !toEl) return;
+
+  // light up the relevant connection line
+  const pair = [fromId, toId].sort().join('|');
+  document.querySelectorAll(`.conn-line[data-pair="${pair}"]`).forEach(l => {
+    l.classList.add('active');
+    if (captured) l.classList.add('captured');
+  });
+
+  const fromRect = fromEl.getBoundingClientRect();
+  const toRect = toEl.getBoundingClientRect();
+  const layer = document.getElementById('packetLayer');
+  const layerRect = layer.getBoundingClientRect();
+
+  const fromX = fromRect.left + fromRect.width / 2 - layerRect.left;
+  const fromY = fromRect.top + fromRect.height / 2 - layerRect.top;
+  const toX = toRect.left + toRect.width / 2 - layerRect.left;
+  const toY = toRect.top + toRect.height / 2 - layerRect.top;
+
+  const pkt = document.createElement('div');
+  pkt.className = 'packet' + (captured ? ' captured' : '');
+  pkt.textContent = label;
+  pkt.style.left = '0';
+  pkt.style.top = '0';
+  pkt.style.transform = `translate(${fromX}px, ${fromY}px) translate(-50%, -50%) scale(0.4)`;
+  pkt.style.opacity = '0';
+  layer.appendChild(pkt);
+
+  requestAnimationFrame(() => {
+    pkt.style.opacity = '1';
+    pkt.style.transform = `translate(${fromX}px, ${fromY}px) translate(-50%, -50%) scale(1)`;
+    setTimeout(() => {
+      pkt.style.transform = `translate(${toX}px, ${toY}px) translate(-50%, -50%) scale(1)`;
+    }, 150);
+    setTimeout(() => {
+      pkt.style.transform = `translate(${toX}px, ${toY}px) translate(-50%, -50%) scale(0.85)`;
+      pkt.style.opacity = '0.55';
+    }, 1600);
+  });
+}
+
+function highlightPCs(fromId, toId) {
+  document.querySelectorAll('.pc').forEach(p => p.classList.remove('active'));
+  if (fromId) document.getElementById('pc-' + fromId)?.classList.add('active');
+  if (toId)   document.getElementById('pc-' + toId)?.classList.add('active');
+}
+
+// ===================================================================
+// STEP NAVIGATION
+// ===================================================================
+
+function setMode(modeId) {
+  stopAutoplay();
+  state.mode = modeId;
+  state.step = -1;
+  renderModeTabs();
+  renderPCs();
+  clearPackets();
+  renderStepPanels();
+  updateControls();
+}
+
+function setStep(idx) {
+  const mode = MODES[state.mode];
+  if (idx < -1 || idx >= mode.steps.length) return;
+  state.step = idx;
+
+  if (idx === -1) {
+    state.currentVault = JSON.parse(JSON.stringify(mode.initialVault));
+    renderVaults();
+    clearPackets();
+    highlightPCs(null, null);
+    renderStepPanels();
+    updateControls();
+    return;
+  }
+
+  // Replay vault updates so backstepping is consistent
+  state.currentVault = JSON.parse(JSON.stringify(mode.initialVault));
+  for (let i = 0; i <= idx; i++) {
+    const s = mode.steps[i];
+    if (s.vaultAfter) {
+      Object.entries(s.vaultAfter).forEach(([pcId, keys]) => {
+        state.currentVault[pcId] = keys;
+      });
+    }
+  }
+  renderVaults();
+
+  const step = mode.steps[idx];
+  highlightPCs(step.from, step.to);
+  if (step.from && step.to) {
+    animatePacket(step.from, step.to, step.packet.name, step.packet.captured);
+  } else {
+    clearPackets();
+  }
+  renderStepPanels();
+  updateControls();
+}
+
+function renderStepPanels() {
+  const mode = MODES[state.mode];
+  document.getElementById('stepIdx').textContent = state.step === -1 ? '0' : (state.step + 1);
+  document.getElementById('stepTotal').textContent = mode.steps.length;
+
+  if (state.step === -1) {
+    document.getElementById('stepTitle').textContent = mode.name;
+    document.getElementById('stepSub').textContent = '';
+    document.getElementById('leftTitle').textContent = mode.name;
+    document.getElementById('leftBody').textContent = mode.description;
+    document.getElementById('attackNote').innerHTML = '';
+    document.getElementById('packetInspector').innerHTML =
+      '<em style="color: var(--slate-2); font-size: 12.5px;">Press Next ▸ to begin. Watch which PCs the packet travels between — that is the protocol story.</em>';
+    return;
+  }
+
+  const step = mode.steps[state.step];
+  document.getElementById('stepTitle').textContent = step.title;
+  document.getElementById('stepSub').textContent = step.sub || '';
+  document.getElementById('leftTitle').textContent = step.title;
+  document.getElementById('leftBody').textContent = step.explanation;
+
+  if (step.attack) {
+    document.getElementById('attackNote').innerHTML = `
+      <div class="attack-note">
+        <div class="attack-note-label">${step.attack.title}</div>
+        <div class="attack-note-text">${step.attack.text}</div>
+      </div>`;
+  } else {
+    document.getElementById('attackNote').innerHTML = '';
+  }
+
+  renderPacketInspector(step.packet);
+}
+
+function renderPacketInspector(packet) {
+  const inspector = document.getElementById('packetInspector');
+  if (!packet) {
+    inspector.innerHTML = '<em>—</em>';
+    return;
+  }
+
+  let html = `<div class="packet-name${packet.captured ? ' captured' : ''}">${packet.name}</div>`;
+
+  if (packet.fields && packet.fields.length) {
+    packet.fields.forEach(f => {
+      html += `<div class="field">
+        <div class="field-label">${f.label}</div>
+        <div class="field-value">${f.value}</div>
+      </div>`;
+    });
+  }
+
+  if (packet.encBlocks && packet.encBlocks.length) {
+    packet.encBlocks.forEach(blk => {
+      html += `<div class="enc-block ${blk.key}">
+        <div class="enc-header">🔒 ${blk.label}<span class="enc-tag">${blk.tag}</span></div>`;
+      blk.fields.forEach(f => {
+        html += `<div class="field">
+          <div class="field-label">${f.label}</div>
+          <div class="field-value">${f.value}</div>
+        </div>`;
+      });
+      html += `</div>`;
+    });
+  }
+
+  if (packet.crack) {
+    html += `<div class="crack-result">
+      <div style="color: var(--amber); font-weight: 700; margin-bottom: 6px;">$ ${packet.crack.command}</div>
+      <pre style="white-space: pre-wrap; font-family: inherit;">${packet.crack.output}</pre>
+      <div class="recovered">✓ ${packet.crack.recovered}</div>
+    </div>`;
+  }
+
+  inspector.innerHTML = html;
+}
+
+function updateControls() {
+  const mode = MODES[state.mode];
+  document.getElementById('prevBtn').disabled = state.step <= -1;
+  document.getElementById('nextBtn').disabled = state.step >= mode.steps.length - 1;
+  document.getElementById('playBtn').textContent = state.playing ? '⏸ Pause' : '▶ Auto-play';
+}
+
+// ===================================================================
+// AUTOPLAY
+// ===================================================================
+function startAutoplay() {
+  if (state.playing) return;
+  state.playing = true;
+  updateControls();
+  state.playTimer = setInterval(() => {
+    const mode = MODES[state.mode];
+    if (state.step >= mode.steps.length - 1) {
+      stopAutoplay();
+      return;
+    }
+    setStep(state.step + 1);
+  }, 4200);
+}
+function stopAutoplay() {
+  state.playing = false;
+  if (state.playTimer) clearInterval(state.playTimer);
+  state.playTimer = null;
+  updateControls();
+}
+
+// ===================================================================
+// EVENT WIRING
+// ===================================================================
+document.getElementById('prevBtn').onclick = () => { stopAutoplay(); setStep(state.step - 1); };
+document.getElementById('nextBtn').onclick = () => { stopAutoplay(); setStep(state.step + 1); };
+document.getElementById('resetBtn').onclick = () => { stopAutoplay(); setStep(-1); };
+document.getElementById('playBtn').onclick = () => { state.playing ? stopAutoplay() : startAutoplay(); };
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight') document.getElementById('nextBtn').click();
+  if (e.key === 'ArrowLeft')  document.getElementById('prevBtn').click();
+  if (e.key === ' ')         { e.preventDefault(); document.getElementById('playBtn').click(); }
+  if (e.key === 'Escape')     document.getElementById('resetBtn').click();
+});
+
+window.addEventListener('resize', () => {
+  positionPCs();
+  // re-run current step's packet so it aligns
+  if (state.step >= 0) {
+    const step = MODES[state.mode].steps[state.step];
+    if (step.from && step.to) {
+      animatePacket(step.from, step.to, step.packet.name, step.packet.captured);
+    }
+  }
+});
+
+// ===================================================================
+// BOOT
+// ===================================================================
+renderModeTabs();
+renderPCs();
+renderStepPanels();
+updateControls();
+// re-draw topology after fonts settle / cards finished sizing
+setTimeout(() => { positionPCs(); }, 80);
+</script>
+</body>
+</html>
